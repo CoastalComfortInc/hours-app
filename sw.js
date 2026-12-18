@@ -1,5 +1,5 @@
 // Keeps the app shell available; always fetches fresh copies when online.
-var CACHE = 'hours-v1';
+var CACHE = 'hours-v2';
 var FILES = ['./', 'index.html', 'app.js', 'config.js', 'msal-browser.min.js', 'manifest.json', 'icon-192.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); })); self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });

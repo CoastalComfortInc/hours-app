@@ -1,7 +1,7 @@
 // Coastal Comfort Daily Hours: settings
 window.APP_CONFIG = {
   // From the app registration in Microsoft Entra (Brad fills these in once)
-  clientId: "PASTE-APPLICATION-CLIENT-ID-HERE",
+  clientId: "2097b10a-8900-4b7d-8fdf-c3eec7402cca",
   tenant: "coastalcomfortinc.ca",
 
   // Brad's OneDrive and the workbook the app writes to
