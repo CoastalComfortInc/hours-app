@@ -55,11 +55,27 @@
   }
 
   // ---------- Graph / workbook ----------
-  function wbBase() {
+  var ITEM = null, SESSION = null, STEP = '';
+  function driveUrl() { return GRAPH + '/drives/' + encodeURIComponent(C.driveId); }
+  function wbBase() { return driveUrl() + '/items/' + ITEM + '/workbook'; }
+  function rawGet(url) {
+    return token().then(function (t) { return fetch(url, { headers: { Authorization: 'Bearer ' + t } }); }).then(function (res) {
+      if (!res.ok) { return res.text().then(function (t) { var m = t; try { m = JSON.parse(t).error.message; } catch (e) { /* keep */ } throw new Error(res.status + ': ' + m); }); }
+      return res.json();
+    });
+  }
+  function resolveItem() {
+    if (ITEM) { return Promise.resolve(ITEM); }
+    STEP = 'finding the workbook';
     var p = C.filePath.split('/').map(encodeURIComponent).join('/');
-    return GRAPH + '/drives/' + encodeURIComponent(C.driveId) + '/root:/' + p + ':/workbook';
+    return rawGet(driveUrl() + '/root:/' + p + '?$select=id,name').then(function (it) { ITEM = it.id; return ITEM; });
+  }
+  function openSession() {
+    STEP = 'opening the workbook';
+    return api('POST', '/createSession', { persistChanges: true }).then(function (s) { SESSION = s.id; return SESSION; });
   }
   function api(method, path, body, session) {
+    session = session === undefined ? SESSION : session;
     return token().then(function (t) {
       var h = { Authorization: 'Bearer ' + t };
       if (body) { h['Content-Type'] = 'application/json'; }
@@ -69,6 +85,7 @@
       if (!res.ok) {
         return res.text().then(function (t) {
           var m = t; try { m = JSON.parse(t).error.message; } catch (e) { /* keep text */ }
+          if (res.status === 404 || /session/i.test(m)) { SESSION = null; }
           throw new Error(res.status + ': ' + m);
         });
       }
@@ -81,43 +98,52 @@
   function writeFormulas(name, addr, formulas, session) { return api('PATCH', sheetPath(name, addr), { formulas: formulas }, session); }
 
   function loadAll() {
+    SESSION = null;
     S.stage = 'loading'; render();
-    var jobs = [
-      readRange('Lists', 'A2:B200').then(function (v) {
+    function lists() {
+      return readRange('Lists', 'A2:B200').then(function (v) {
         var codes = v.filter(function (r) { return !blank(r[0]) && !blank(r[1]); }).map(function (r) {
           var code = typeof r[0] === 'number' ? r[0].toFixed(2) : String(r[0]);
           return code + ' ' + r[1];
         });
         if (codes.length) { S.codes = codes; }
-      }).catch(function () {}),
-      readRange('Lists', 'F2:F60').then(function (v) {
+      }).then(function () { return readRange('Lists', 'F2:F60'); }).then(function (v) {
         var p = v.map(function (r) { return r[0]; }).filter(function (x) { return !blank(x); });
         if (p.length) { S.projects = p; }
-      }).catch(function () {}),
-      readRange(C.equipmentSheet, EQ_RANGE).then(function (v) {
+      }).catch(function () {});
+    }
+    function eq() {
+      STEP = 'reading the Equipment tab';
+      return readRange(C.equipmentSheet, EQ_RANGE).then(function (v) {
         S.eq = [];
         v.forEach(function (r, i) {
           if (blank(r[1]) && blank(r[3])) { return; }
           S.eq.push({ r: 9 + i, date: typeof r[0] === 'number' ? Math.round(r[0]) : null, unit: r[1], hours: r[3], code: r[7], project: r[8], note: r[12] });
         });
         S.eqNext = 9 + lastFilled(v, function (r) { return !blank(r[1]) || !blank(r[3]); }) + 1;
-      })
-    ];
-    C.people.forEach(function (p) {
-      jobs.push(readRange(p, PERSON_RANGE).then(function (v) {
-        var rows = [];
-        v.forEach(function (r, i) {
-          if (blank(r[1])) { return; }
-          rows.push({ r: 9 + i, date: typeof r[0] === 'number' ? Math.round(r[0]) : null, hours: r[1], code: r[3], project: r[4], note: r[5] });
+      });
+    }
+    function person(p) {
+      return function () {
+        STEP = 'reading the ' + p + ' tab';
+        return readRange(p, PERSON_RANGE).then(function (v) {
+          var rows = [];
+          v.forEach(function (r, i) {
+            if (blank(r[1])) { return; }
+            rows.push({ r: 9 + i, date: typeof r[0] === 'number' ? Math.round(r[0]) : null, hours: r[1], code: r[3], project: r[4], note: r[5] });
+          });
+          S.ppl[p] = rows;
+          S['next_' + p] = 9 + lastFilled(v, function (r) { return !blank(r[1]); }) + 1;
         });
-        S.ppl[p] = rows;
-        S['next_' + p] = 9 + lastFilled(v, function (r) { return !blank(r[1]); }) + 1;
-      }));
-    });
-    return Promise.all(jobs).then(function () {
+      };
+    }
+    var chain = resolveItem().then(function () { return SESSION || openSession(); }).then(lists).then(eq);
+    C.people.forEach(function (p) { chain = chain.then(person(p)); });
+    return chain.then(function () {
       S.stage = 'ready'; buildDay(); render();
     }).catch(function (e) {
-      S.stage = 'error'; S.error = e.message; render();
+      SESSION = null;
+      S.stage = 'error'; S.error = 'While ' + STEP + ': ' + e.message; render();
     });
   }
   function lastFilled(values, test) { var last = -1; values.forEach(function (r, i) { if (test(r)) { last = i; } }); return last; }
@@ -166,7 +192,7 @@
         if (num(l.hours) > 0) { writes.push({ r: l.r, unit: m.unit, l: l }); } else if (l.r) { clears.push(l.r); }
       });
     });
-    return api('POST', '/createSession', { persistChanges: true }).then(function (s) { session = s.id; })
+    return (SESSION ? Promise.resolve(SESSION) : openSession()).then(function (s) { session = s; STEP = 'saving'; })
       .then(function () {
         var next = S.eqNext, chain = Promise.resolve();
         writes.forEach(function (w) {
@@ -184,7 +210,6 @@
         });
         return chain;
       })
-      .then(function () { return api('POST', '/closeSession', null, session).catch(function () {}); })
       .then(function () { return writes.length + clears.length; });
   }
   function savePerson(p) {
@@ -192,7 +217,7 @@
     (S.lines[p] || []).forEach(function (l) {
       if (num(l.hours) > 0) { writes.push(l); } else if (l.r) { clears.push(l.r); }
     });
-    return api('POST', '/createSession', { persistChanges: true }).then(function (s) { session = s.id; })
+    return (SESSION ? Promise.resolve(SESSION) : openSession()).then(function (s) { session = s; STEP = 'saving'; })
       .then(function () {
         var next = S['next_' + p], chain = Promise.resolve();
         writes.forEach(function (l) {
@@ -206,12 +231,11 @@
         });
         return chain;
       })
-      .then(function () { return api('POST', '/closeSession', null, session).catch(function () {}); })
       .then(function () { return writes.length + clears.length; });
   }
   function doSave() {
     if (S.saveState === 'busy') { return; }
-    S.saveState = 'busy'; S.saveMsg = ''; render();
+    S.saveState = 'busy'; S.saveMsg = ''; SESSION = null; render();
     var job = S.tab === 'equip' ? saveEquipment() : savePerson(S.person);
     var keepTab = S.tab, keepPerson = S.person;
     job.then(function (n) {
