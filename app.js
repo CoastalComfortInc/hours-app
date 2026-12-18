@@ -311,7 +311,30 @@
     h += '<div class="hint">Tap a line to fix it. Use ‹ at the top to go back a day.</div>';
     return h;
   }
+  var deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferredPrompt = e; render(); });
+  window.addEventListener('appinstalled', function () { S.skipInstall = true; render(); });
+  function isStandalone() { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; }
+  function isIOS() { return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function installView() {
+    var h = '<div class="center" style="justify-content:flex-start;padding-top:calc(env(safe-area-inset-top) + 48px)"><div class="brand" style="color:#B45309">COASTAL COMFORT</div><div class="title">Daily hours</div>' +
+      '<img src="icon-192.png" alt="" width="96" height="96" style="border-radius:22px">';
+    if (deferredPrompt) {
+      h += '<div>Put the app on your home screen.</div><button class="big" data-a="install">Install app</button>';
+    } else if (isIOS()) {
+      h += '<div style="font-size:18px;font-weight:700">Add it to your home screen</div>' +
+        '<div class="steps"><div><b>1.</b> Tap the <b>Share</b> button <span class="shareicon">⬆︎</span> at the bottom of Safari</div>' +
+        '<div><b>2.</b> Scroll down and tap <b>Add to Home Screen</b></div><div><b>3.</b> Tap <b>Add</b>, then open <b>Hours</b> from your home screen</div></div>' +
+        '<div class="small">Use Safari. Other browsers on iPhone can\'t add it.</div>' +
+        '<div class="pointer">⬇︎</div>';
+    } else {
+      h += '<div style="font-size:18px;font-weight:700">Add it to your home screen</div><div class="steps"><div>Tap <b>⋮</b> at the top right of Chrome, then <b>Add to Home screen</b> or <b>Install app</b>.</div></div>';
+    }
+    h += '<button class="linkbtn" data-a="skipinstall">Use it in the browser instead</button></div>';
+    return h;
+  }
   function render() {
+    if (!isStandalone() && !S.skipInstall && S.stage !== 'setup') { app.innerHTML = installView(); return; }
     var active = document.activeElement && document.activeElement.getAttribute('data-k');
     if (S.stage === 'setup') {
       app.innerHTML = '<div class="center"><div class="title" style="color:#17202B">Almost ready</div><div>This app still needs its Microsoft 365 app ID in config.js.</div></div>'; return;
@@ -357,6 +380,8 @@
   app.addEventListener('click', function (e) {
     var t = e.target.closest('[data-a]'); if (!t) { return; }
     var a = t.getAttribute('data-a');
+    if (a === 'install' && deferredPrompt) { deferredPrompt.prompt(); deferredPrompt.userChoice.then(function () { deferredPrompt = null; render(); }); return; }
+    if (a === 'skipinstall') { S.skipInstall = true; render(); return; }
     if (a === 'signin') { pca.loginRedirect({ scopes: SCOPES }); return; }
     if (a === 'retry') { loadAll(); return; }
     if (a === 'save') { doSave(); return; }

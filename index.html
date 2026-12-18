@@ -65,12 +65,18 @@ footer{padding:10px 12px calc(env(safe-area-inset-bottom) + 14px);background:#EE
 .center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px}
 .big{height:56px;padding:0 28px;border:0;border-radius:14px;background:#F2B705;color:#17202B;font-size:18px;font-weight:800}
 .small{font-size:12px;color:#556171}
+.steps{display:flex;flex-direction:column;gap:12px;text-align:left;background:#fff;border-radius:14px;padding:16px;font-size:16px;max-width:340px}
+.shareicon{display:inline-block;border:2px solid #1D4ED8;color:#1D4ED8;border-radius:6px;padding:0 5px;font-size:14px}
+.pointer{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 6px);left:50%;transform:translateX(-50%);font-size:40px;color:#1D4ED8;animation:bob 1s ease-in-out infinite alternate}
+@keyframes bob{from{transform:translate(-50%,-8px)}to{transform:translate(-50%,0)}}
+@media (prefers-reduced-motion: reduce){.pointer{animation:none}}
+.linkbtn{border:0;background:transparent;color:#556171;text-decoration:underline;font-size:14px;padding:12px}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <script src="config.js?v=5"></script>
 <script src="msal-browser.min.js"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
