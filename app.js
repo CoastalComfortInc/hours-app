@@ -42,7 +42,7 @@
   var pca = null;
   function setupMsal() {
     pca = new window.msal.PublicClientApplication({
-      auth: { clientId: C.clientId, authority: 'https://login.microsoftonline.com/' + C.tenant, redirectUri: location.origin + location.pathname },
+      auth: { clientId: C.clientId, authority: 'https://login.microsoftonline.com/' + C.tenant, redirectUri: location.origin + location.pathname.replace(/index\.html$/, '') },
       cache: { cacheLocation: 'localStorage', storeAuthStateInCookie: true }
     });
   }
