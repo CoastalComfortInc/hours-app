@@ -394,10 +394,10 @@
     var path = C.invoiceFolder.split('/').map(encodeURIComponent).join('/');
     return rawGet(driveUrl() + '/root:/' + path + ':/children?$select=name&$top=999').then(function (r) {
       var max = 0;
-      (r.value || []).forEach(function (it) { var m = /^(\d+)/.exec(it.name || ''); if (m) { max = Math.max(max, +m[1]); } });
+      (r.value || []).forEach(function (it) { var m = /^INV-(\d+)/i.exec(it.name || ''); if (m) { max = Math.max(max, +m[1]); } });
       return max + 1;
     }).catch(function (e) { if (/^404/.test(e.message)) { return 1; } throw e; })
-      .then(function (n) { return ('0000' + n).slice(-4); });
+      .then(function (n) { return 'INV-' + ('0000' + n).slice(-4); });
   }
   function sendMail(pdf, f) {
     var inv = S.inv, who = firstName(), n = inv.pages.length, paid = inv.paid === 'paid';
@@ -413,7 +413,7 @@
       (f.url ? '<a href="' + esc(f.url) + '">' + esc(f.name) + '</a>' : esc(f.name)) +
       ' in the <a href="' + esc(C.invoiceFolderUrl) + '">App Invoices folder</a>.</p>' +
       '<p style="margin:0">Thanks,<br>' + esc(who) + '</p></div>';
-    var msg = { message: { subject: 'Invoice ' + f.serial + ' for QB · ' + (paid ? 'PAID' : 'NOT PAID') + ' · ' + inv.code + ' · ' + shortProj(inv.project), body: { contentType: 'HTML', content: html },
+    var msg = { message: { subject: f.serial + ' for QB · ' + (paid ? 'PAID' : 'NOT PAID') + ' · ' + inv.code + ' · ' + shortProj(inv.project), body: { contentType: 'HTML', content: html },
       toRecipients: [{ emailAddress: { address: C.apEmail } }],
       attachments: [{ '@odata.type': '#microsoft.graph.fileAttachment', name: f.name, contentType: 'application/pdf', contentBytes: b64(pdf) }] }, saveToSentItems: true };
     return mailToken().then(function (t) {
