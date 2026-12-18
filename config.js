@@ -11,6 +11,9 @@ window.APP_CONFIG = {
   // Tabs in the workbook
   equipmentSheet: "Equipment",
   people: ["Jeff", "Phil", "Jesse", "Brad", "Cara", "Cheryl"],
+  personNotes: {
+    Jeff: "Any hours you spend on equipment go to Corp. Pick Corp as the project for those lines."
+  },
   peopleGroups: [
     { label: "FIELD", names: ["Jeff", "Phil", "Jesse"] },
     { label: "OFFICE", names: ["Brad", "Cara", "Cheryl"] }
