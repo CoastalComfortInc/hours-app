@@ -272,7 +272,6 @@
       m.rows.forEach(function (l, j) { h += lineRow('m', i, j, l); });
       h += '</div>';
     });
-    if (C.personNotes && C.personNotes[p]) { h += '<div class="pnote">' + esc(C.personNotes[p]) + '</div>'; }
     return h;
   }
   function labourView() {
@@ -283,6 +282,7 @@
       g.names.forEach(function (n) { h += '<button class="who' + (n === p ? ' on' : '') + '" data-a="who" data-n="' + esc(n) + '">' + esc(n) + '</button>'; });
       h += '</div>';
     });
+    if (C.personNotes && C.personNotes[p]) { h += '<div class="pnote">' + esc(C.personNotes[p]) + '</div>'; }
     lines.forEach(function (l, j) {
       if (l.removed) { return; }
       h += '<div class="card" style="padding:10px">' + lineRow('p', 0, j, l) +
