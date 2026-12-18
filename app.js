@@ -97,8 +97,8 @@
   function writeRange(name, addr, values, session) { return api('PATCH', sheetPath(name, addr), { values: values }, session); }
   function writeFormulas(name, addr, formulas, session) { return api('PATCH', sheetPath(name, addr), { formulas: formulas }, session); }
 
-  function loadAll() {
-    SESSION = null;
+  function loadAll(keepSession) {
+    if (!keepSession) { SESSION = null; }
     S.stage = 'loading'; render();
     function lists() {
       return readRange('Lists', 'A2:B200').then(function (v) {
@@ -240,7 +240,7 @@
     var keepTab = S.tab, keepPerson = S.person;
     job.then(function (n) {
       if (!n) { S.saveState = 'err'; S.saveMsg = 'Nothing to save. Enter some hours first.'; render(); return; }
-      return loadAll().then(function () {
+      return loadAll(true).then(function () {
         S.tab = keepTab; S.person = keepPerson; S.saveState = 'done'; render();
       });
     }).catch(function (e) {
