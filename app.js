@@ -24,7 +24,7 @@
     lines: {},           // person -> editable lines for the day
     saveState: '',       // '' | busy | done | err
     saveMsg: '',
-    inv: { pages: [], code: '', project: C.defaultProject, note: '', file: '', state: '', msg: '' }
+    inv: { pages: [], code: '', project: C.defaultProject, note: '', paid: '', file: '', state: '', msg: '' }
   };
 
   // ---------- helpers ----------
@@ -392,9 +392,10 @@
   function sendMail(pdf, name) {
     var inv = S.inv, who = firstName(), n = inv.pages.length;
     var body = 'Cheryl,\n\nPlease enter this invoice in QB under account ' + inv.code + ', project ' + inv.project + '.\n\n' +
+      (inv.paid === 'paid' ? 'PAID: this has already been paid.' : 'NOT PAID: this still needs to be paid.') + '\n\n' +
       (inv.note.trim() ? 'Comments: ' + inv.note.trim() + '\n\n' : '') +
       'The PDF is attached (' + n + (n === 1 ? ' page' : ' pages') + ') and saved in ' + C.invoiceFolder.split('/').slice(-2).join('/') + ' as ' + name + '.\n\nThanks,\n' + who;
-    var msg = { message: { subject: 'Invoice for QB · ' + inv.code + ' · ' + shortProj(inv.project), body: { contentType: 'Text', content: body },
+    var msg = { message: { subject: 'Invoice for QB · ' + (inv.paid === 'paid' ? 'PAID' : 'NOT PAID') + ' · ' + inv.code + ' · ' + shortProj(inv.project), body: { contentType: 'Text', content: body },
       toRecipients: [{ emailAddress: { address: C.apEmail } }],
       attachments: [{ '@odata.type': '#microsoft.graph.fileAttachment', name: name, contentType: 'application/pdf', contentBytes: b64(pdf) }] }, saveToSentItems: true };
     return mailToken().then(function (t) {
@@ -406,11 +407,12 @@
   function doSendInvoice() {
     var inv = S.inv;
     if (inv.state === 'busy') { return; }
-    if (inv.state === 'done') { S.inv = { pages: [], code: inv.code, project: inv.project, note: '', file: '', state: '', msg: '' }; render(); return; }
+    if (inv.state === 'done') { S.inv = { pages: [], code: inv.code, project: inv.project, note: '', paid: '', file: '', state: '', msg: '' }; render(); return; }
     if (!inv.pages.length) { inv.state = 'err'; inv.msg = 'Take a photo of the invoice first.'; render(); return; }
     if (!inv.code) { inv.state = 'err'; inv.msg = 'Pick the account first.'; render(); return; }
+    if (!inv.paid) { inv.state = 'err'; inv.msg = 'Tap Paid or Not paid first.'; render(); return; }
     inv.state = 'busy'; inv.msg = ''; render();
-    var name = ymd(new Date()) + ' ' + firstName() + ' ' + shortCode(inv.code) + ' ' + shortProj(inv.project);
+    var name = ymd(new Date()) + ' ' + firstName() + ' ' + shortCode(inv.code) + ' ' + shortProj(inv.project) + (inv.paid === 'paid' ? ' PAID' : ' NOT PAID');
     name = name.replace(/["*:<>?\/\\|#%]/g, '-').replace(/\s+/g, ' ').trim() + '.pdf';
     buildPdf().then(function (pdf) {
       var saved = inv.file ? Promise.resolve(inv.file) : uploadPdf(pdf, name);
@@ -422,7 +424,7 @@
     var inv = S.inv, h = '', shot = '<input type="file" accept="image/*" capture="environment" data-a2="photo" hidden>';
     if (inv.state === 'done') {
       return '<div class="banner ok"><b>✓</b><div><b>Sent to ' + esc(C.apEmail) + '</b><br>Saved in App Invoices as ' + esc(inv.file) + '</div></div>' +
-        '<div class="hint">Account ' + esc(inv.code) + ' · ' + esc(shortProj(inv.project)) + ' · ' + inv.pages.length + (inv.pages.length === 1 ? ' page' : ' pages') + '</div>';
+        '<div class="hint">Account ' + esc(inv.code) + ' · ' + (inv.paid === 'paid' ? 'Paid' : 'Not paid') + ' · ' + esc(shortProj(inv.project)) + ' · ' + inv.pages.length + (inv.pages.length === 1 ? ' page' : ' pages') + '</div>';
     }
     if (!inv.pages.length) {
       h += '<label class="shot">' + shot + '<span class="cam">📷</span><b>Take photo of invoice</b><span class="small">Add as many pages as you need</span></label>';
@@ -434,6 +436,8 @@
     }
     h += '<div class="row"><select class="code" aria-label="Account" data-inv="code">' + (inv.code ? '' : '<option value="" selected>Pick account</option>') + options(S.codes, inv.code, shortCode) + '</select>' +
       '<select class="proj" aria-label="Project" data-inv="project">' + options(S.projects, inv.project, shortProj) + '</select></div>';
+    h += '<div class="paid"><button class="who' + (inv.paid === 'paid' ? ' on' : '') + '" data-a="paid" data-v="paid">Paid</button>' +
+      '<button class="who' + (inv.paid === 'notpaid' ? ' on' : '') + '" data-a="paid" data-v="notpaid">Not paid</button></div>';
     h += '<textarea class="note inv" rows="2" placeholder="Comments for the email (optional)" aria-label="Comments" data-invn="1">' + esc(inv.note) + '</textarea>';
     h += '<div class="hint">Goes to ' + esc(C.apEmail) + '</div>';
     if (inv.state === 'err' && inv.msg) { h += '<div class="banner warn">' + esc(inv.msg) + '</div>'; }
@@ -529,6 +533,7 @@
     if (a === 'retry') { loadAll(); return; }
     if (a === 'save') { doSave(); return; }
     if (a === 'sendinv') { doSendInvoice(); return; }
+    if (a === 'paid') { S.inv.paid = t.getAttribute('data-v'); S.inv.file = ''; if (S.inv.state === 'err') { S.inv.state = ''; S.inv.msg = ''; } render(); return; }
     if (a === 'pgdel') { var pg = S.inv.pages.splice(+t.getAttribute('data-i'), 1)[0]; if (pg) { URL.revokeObjectURL(pg.url); } S.inv.file = ''; render(); return; }
     if (a === 'tab') { S.tab = t.getAttribute('data-t'); S.saveState = ''; render(); return; }
     if (a === 'who') { S.person = t.getAttribute('data-n'); S.saveState = ''; render(); return; }
