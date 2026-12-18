@@ -8,6 +8,10 @@ window.APP_CONFIG = {
   driveId: "b!BkoO0o_qF0CFx8tbi0GIZoXTMmCP40xIg9JV4q8NmYxfoCnGzyNTSYQRqMeK8ax3",
   filePath: "Coastal Comfort Inc/8. Operations/Hours and Self Perform Tracking.xlsx",
 
+  // Invoice photos: saved as a PDF in this OneDrive folder and emailed here
+  invoiceFolder: "Coastal Comfort Inc/8. Operations/App Invoices",
+  apEmail: "ap@coastalcomfortinc.ca",
+
   // Tabs in the workbook
   equipmentSheet: "Equipment",
   people: ["Jeff", "Dan", "Jesse", "Brad", "Cara", "Cheryl"],

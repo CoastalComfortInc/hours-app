@@ -23,7 +23,8 @@
     machines: [],        // editable form for the day
     lines: {},           // person -> editable lines for the day
     saveState: '',       // '' | busy | done | err
-    saveMsg: ''
+    saveMsg: '',
+    inv: { pages: [], code: '', project: C.defaultProject, note: '', file: '', state: '', msg: '' }
   };
 
   // ---------- helpers ----------
@@ -319,6 +320,125 @@
     h += '<div class="hint">Tap a line to fix it. Use ‹ at the top to go back a day.</div>';
     return h;
   }
+
+  // ---------- invoices: photos -> one PDF -> App Invoices folder + email to AP ----------
+  function loadImg(src) { return new Promise(function (ok, bad) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = function () { bad(new Error('Could not read that photo')); }; i.src = src; }); }
+  function toJpeg(img, maxSide, q) {
+    var k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    var cv = document.createElement('canvas'); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+    var cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(img, 0, 0, cv.width, cv.height);
+    return new Promise(function (ok) { cv.toBlob(function (b) { ok(b); }, 'image/jpeg', q); }).then(function (b) {
+      return b.arrayBuffer().then(function (buf) { return { bytes: new Uint8Array(buf), w: cv.width, h: cv.height, url: URL.createObjectURL(b) }; });
+    });
+  }
+  function addPhoto(file) {
+    var src = URL.createObjectURL(file);
+    return loadImg(src).then(function (img) { return toJpeg(img, 1600, 0.65); }).then(function (pg) { URL.revokeObjectURL(src); S.inv.pages.push(pg); });
+  }
+  function makePdf(pages) {
+    var enc = new TextEncoder(), parts = [], pos = 0, offs = [];
+    function put(x) { var b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); pos += b.length; }
+    function obj(n, body) { offs[n] = pos; put(n + ' 0 obj\n'); body(); put('\nendobj\n'); }
+    var n = pages.length;
+    put('%PDF-1.4\n'); put(new Uint8Array([37, 226, 227, 207, 211, 10]));
+    obj(1, function () { put('<< /Type /Catalog /Pages 2 0 R >>'); });
+    var kids = pages.map(function (p, i) { return (3 + i * 3) + ' 0 R'; }).join(' ');
+    obj(2, function () { put('<< /Type /Pages /Kids [' + kids + '] /Count ' + n + ' >>'); });
+    pages.forEach(function (p, i) {
+      var land = p.w > p.h, W = land ? 792 : 612, H = land ? 612 : 792, m = 18;
+      var k = Math.min((W - 2 * m) / p.w, (H - 2 * m) / p.h), dw = p.w * k, dh = p.h * k, x = (W - dw) / 2, y = (H - dh) / 2;
+      var pn = 3 + i * 3, im = pn + 1, cn = pn + 2;
+      var cs = 'q ' + dw.toFixed(2) + ' 0 0 ' + dh.toFixed(2) + ' ' + x.toFixed(2) + ' ' + y.toFixed(2) + ' cm /Im0 Do Q';
+      obj(pn, function () { put('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /XObject << /Im0 ' + im + ' 0 R >> >> /Contents ' + cn + ' 0 R >>'); });
+      obj(im, function () { put('<< /Type /XObject /Subtype /Image /Width ' + p.w + ' /Height ' + p.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + p.bytes.length + ' >>\nstream\n'); put(p.bytes); put('\nendstream'); });
+      obj(cn, function () { put('<< /Length ' + cs.length + ' >>\nstream\n' + cs + '\nendstream'); });
+    });
+    var total = 3 + n * 3, xref = pos;
+    var x = 'xref\n0 ' + total + '\n0000000000 65535 f \n';
+    for (var i = 1; i < total; i++) { x += ('0000000000' + offs[i]).slice(-10) + ' 00000 n \n'; }
+    put(x + 'trailer\n<< /Size ' + total + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+    var out = new Uint8Array(pos), o = 0; parts.forEach(function (b) { out.set(b, o); o += b.length; });
+    return out;
+  }
+  // Email attachments must stay under ~3 MB, so shrink the pages until the PDF fits.
+  function buildPdf() {
+    var pages = S.inv.pages, pdf = makePdf(pages), tries = 0;
+    function shrink() {
+      if (pdf.length < 2600000 || tries >= 4) { return Promise.resolve(pdf); }
+      tries++;
+      return Promise.all(pages.map(function (p) { return loadImg(p.url).then(function (img) { return toJpeg(img, Math.max(p.w, p.h) * 0.75, 0.55); }); }))
+        .then(function (np) { pages = np; pdf = makePdf(np); return shrink(); });
+    }
+    return shrink();
+  }
+  function b64(bytes) { var s = '', CH = 0x8000; for (var i = 0; i < bytes.length; i += CH) { s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH)); } return btoa(s); }
+  function firstName() { var a = account(); var n = (a && (a.name || a.username)) || ''; return n.split(/[ @.]/)[0] || 'Field'; }
+  function ymd(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function mailToken() {
+    var acc = account(), req = { scopes: ['Mail.Send'], account: acc };
+    return pca.acquireTokenSilent(req).catch(function () { return pca.acquireTokenPopup(req); })
+      .then(function (r) { return r.accessToken; })
+      .catch(function () { throw new Error('Email permission is not set up yet. Ask Brad'); });
+  }
+  function uploadPdf(pdf, name) {
+    var path = C.invoiceFolder.split('/').concat([name]).map(encodeURIComponent).join('/');
+    return token().then(function (t) {
+      return fetch(driveUrl() + '/root:/' + path + ':/content?@microsoft.graph.conflictBehavior=rename', { method: 'PUT', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/pdf' }, body: pdf });
+    }).then(function (res) {
+      if (!res.ok) { return res.text().then(function (t) { var m = t; try { m = JSON.parse(t).error.message; } catch (e) { /* keep */ } throw new Error('Saving the PDF: ' + res.status + ' ' + m); }); }
+      return res.json();
+    }).then(function (it) { return it.name || name; });
+  }
+  function sendMail(pdf, name) {
+    var inv = S.inv, who = firstName(), n = inv.pages.length;
+    var body = 'Cheryl,\n\nPlease enter this invoice in QB under account ' + inv.code + ', project ' + inv.project + '.\n\n' +
+      (inv.note.trim() ? 'Comments: ' + inv.note.trim() + '\n\n' : '') +
+      'The PDF is attached (' + n + (n === 1 ? ' page' : ' pages') + ') and saved in ' + C.invoiceFolder.split('/').slice(-2).join('/') + ' as ' + name + '.\n\nThanks,\n' + who;
+    var msg = { message: { subject: 'Invoice for QB · ' + inv.code + ' · ' + shortProj(inv.project), body: { contentType: 'Text', content: body },
+      toRecipients: [{ emailAddress: { address: C.apEmail } }],
+      attachments: [{ '@odata.type': '#microsoft.graph.fileAttachment', name: name, contentType: 'application/pdf', contentBytes: b64(pdf) }] }, saveToSentItems: true };
+    return mailToken().then(function (t) {
+      return fetch(GRAPH + '/me/sendMail', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(msg) });
+    }).then(function (res) {
+      if (!res.ok) { return res.text().then(function (t) { var m = t; try { m = JSON.parse(t).error.message; } catch (e) { /* keep */ } throw new Error('Sending the email: ' + res.status + ' ' + m); }); }
+    });
+  }
+  function doSendInvoice() {
+    var inv = S.inv;
+    if (inv.state === 'busy') { return; }
+    if (inv.state === 'done') { S.inv = { pages: [], code: inv.code, project: inv.project, note: '', file: '', state: '', msg: '' }; render(); return; }
+    if (!inv.pages.length) { inv.state = 'err'; inv.msg = 'Take a photo of the invoice first.'; render(); return; }
+    if (!inv.code) { inv.state = 'err'; inv.msg = 'Pick the account first.'; render(); return; }
+    inv.state = 'busy'; inv.msg = ''; render();
+    var name = ymd(new Date()) + ' ' + firstName() + ' ' + shortCode(inv.code) + ' ' + shortProj(inv.project);
+    name = name.replace(/["*:<>?\/\\|#%]/g, '-').replace(/\s+/g, ' ').trim() + '.pdf';
+    buildPdf().then(function (pdf) {
+      var saved = inv.file ? Promise.resolve(inv.file) : uploadPdf(pdf, name);
+      return saved.then(function (fname) { inv.file = fname; return sendMail(pdf, fname); });
+    }).then(function () { inv.state = 'done'; render(); })
+      .catch(function (e) { inv.state = 'err'; inv.msg = 'Not sent: ' + e.message + '. Tap Send to try again.'; render(); });
+  }
+  function invoiceView() {
+    var inv = S.inv, h = '', shot = '<input type="file" accept="image/*" capture="environment" data-a2="photo" hidden>';
+    if (inv.state === 'done') {
+      return '<div class="banner ok"><b>✓</b><div><b>Sent to ' + esc(C.apEmail) + '</b><br>Saved in App Invoices as ' + esc(inv.file) + '</div></div>' +
+        '<div class="hint">Account ' + esc(inv.code) + ' · ' + esc(shortProj(inv.project)) + ' · ' + inv.pages.length + (inv.pages.length === 1 ? ' page' : ' pages') + '</div>';
+    }
+    if (!inv.pages.length) {
+      h += '<label class="shot">' + shot + '<span class="cam">📷</span><b>Take photo of invoice</b><span class="small">Add as many pages as you need</span></label>';
+    } else {
+      h += '<div class="thumbs">';
+      inv.pages.forEach(function (p, i) { h += '<div class="thumb"><img src="' + p.url + '" alt="Page ' + (i + 1) + '"><span>' + (i + 1) + '</span><button class="tdel" data-a="pgdel" data-i="' + i + '" aria-label="Remove page ' + (i + 1) + '">✕</button></div>'; });
+      h += '<label class="thumb add">' + shot + '<b>+</b><span class="small">Add page</span></label></div>';
+      h += '<div class="hint">' + inv.pages.length + (inv.pages.length === 1 ? ' page' : ' pages') + ' · one PDF</div>';
+    }
+    h += '<div class="row"><select class="code" aria-label="Account" data-inv="code">' + (inv.code ? '' : '<option value="" selected>Pick account</option>') + options(S.codes, inv.code, shortCode) + '</select>' +
+      '<select class="proj" aria-label="Project" data-inv="project">' + options(S.projects, inv.project, shortProj) + '</select></div>';
+    h += '<textarea class="note inv" rows="2" placeholder="Comments for the email (optional)" aria-label="Comments" data-invn="1">' + esc(inv.note) + '</textarea>';
+    h += '<div class="hint">Goes to ' + esc(C.apEmail) + '</div>';
+    if (inv.state === 'err' && inv.msg) { h += '<div class="banner warn">' + esc(inv.msg) + '</div>'; }
+    return h;
+  }
   var deferredPrompt = null;
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferredPrompt = e; render(); });
   window.addEventListener('appinstalled', function () { S.skipInstall = true; render(); });
@@ -358,25 +478,30 @@
       app.innerHTML = '<div class="center"><div class="title">Couldn\'t open the workbook</div><div class="small">' + esc(S.error) + '</div><button class="big" data-a="retry">Try again</button></div>'; return;
     }
     var d = dayDate(S.day);
-    var body = S.tab === 'equip' ? equipView() : S.tab === 'labour' ? labourView() : sentView();
-    var saveCls = 'save' + (S.saveState === 'done' ? ' done' : S.saveState === 'err' ? ' err' : '');
-    var saveTxt = S.saveState === 'busy' ? 'Saving…' : S.saveState === 'done' ? 'Saved ✓' : 'Save';
+    var isInv = S.tab === 'invoice';
+    var body = S.tab === 'equip' ? equipView() : S.tab === 'labour' ? labourView() : isInv ? invoiceView() : sentView();
+    var st = isInv ? S.inv.state : S.saveState;
+    var saveCls = 'save' + (st === 'done' ? ' done' : st === 'err' ? ' err' : '');
+    var saveTxt = isInv ? (st === 'busy' ? 'Sending…' : st === 'done' ? 'Sent ✓ · Do another' : 'Send')
+      : (st === 'busy' ? 'Saving…' : st === 'done' ? 'Saved ✓' : 'Save');
     app.innerHTML =
       '<header><div class="top"><div><div class="brand">COASTAL COMFORT</div><div class="title">Daily hours</div></div>' +
-      '<div class="datebox"><button class="arrow" data-a="prev" aria-label="Previous day"' + (S.day <= -14 ? ' disabled' : '') + '>‹</button>' +
+      (isInv ? '' : '<div class="datebox"><button class="arrow" data-a="prev" aria-label="Previous day"' + (S.day <= -14 ? ' disabled' : '') + '>‹</button>' +
       '<div class="date' + (S.day ? ' past' : '') + '">' + esc(dayLabel(d)) + '</div>' +
-      '<button class="arrow" data-a="next" aria-label="Next day"' + (S.day >= 0 ? ' disabled' : '') + '>›</button></div></div>' +
+      '<button class="arrow" data-a="next" aria-label="Next day"' + (S.day >= 0 ? ' disabled' : '') + '>›</button></div>') + '</div>' +
       '<div class="tabs"><button class="tab' + (S.tab === 'equip' ? ' on' : '') + '" data-a="tab" data-t="equip">Equipment</button>' +
       '<button class="tab' + (S.tab === 'labour' ? ' on' : '') + '" data-a="tab" data-t="labour">Hours</button>' +
+      '<button class="tab' + (isInv ? ' on' : '') + '" data-a="tab" data-t="invoice">Invoice</button>' +
       '<button class="tab' + (S.tab === 'sent' ? ' on' : '') + '" data-a="tab" data-t="sent">Sent</button></div></header>' +
-      '<main>' + body + (S.saveState === 'err' && S.saveMsg ? '<div class="banner warn">' + esc(S.saveMsg) + '</div>' : '') + '</main>' +
-      (S.tab === 'sent' ? '' : '<footer><button class="' + saveCls + '" data-a="save"' + (S.saveState === 'busy' ? ' disabled' : '') + '>' + saveTxt + '</button></footer>');
+      '<main>' + body + (!isInv && S.saveState === 'err' && S.saveMsg ? '<div class="banner warn">' + esc(S.saveMsg) + '</div>' : '') + '</main>' +
+      (S.tab === 'sent' ? '' : '<footer><button class="' + saveCls + '" data-a="' + (isInv ? 'sendinv' : 'save') + '"' + (st === 'busy' ? ' disabled' : '') + '>' + saveTxt + '</button></footer>');
     if (active) { var el = app.querySelector('[data-k="' + active + '"]'); if (el) { el.focus(); } }
   }
 
   // ---------- events ----------
   function edited() { if (S.saveState === 'done' || S.saveState === 'err') { S.saveState = ''; S.saveMsg = ''; var b = app.querySelector('.save'); if (b) { b.className = 'save'; b.textContent = 'Save'; } var w = app.querySelector('.banner.warn'); if (w) { w.remove(); } } }
   app.addEventListener('input', function (e) {
+    if (e.target.getAttribute('data-invn')) { S.inv.note = e.target.value; return; }
     var k = e.target.getAttribute('data-k'); if (!k) { return; }
     var p = k.split(':'), kind = p[0], a = +p[1], b = +p[2], f = p[3];
     var line = kind === 'm' ? S.machines[a].rows[b] : S.lines[S.person][b];
@@ -384,7 +509,17 @@
     edited();
     if (kind === 'p' && f === 'hours') { var t = app.querySelector('.total span:last-child'); if (t) { t.textContent = S.lines[S.person].reduce(function (x, l) { return x + num(l.hours); }, 0) + ' hrs'; } }
   });
-  app.addEventListener('change', function (e) { if (e.target.tagName === 'SELECT') { e.target.dispatchEvent(new Event('input', { bubbles: true })); } });
+  app.addEventListener('change', function (e) {
+    var f = e.target.getAttribute('data-inv');
+    if (f) { S.inv[f] = e.target.value; if (S.inv.state === 'err') { S.inv.state = ''; S.inv.msg = ''; } render(); return; }
+    if (e.target.getAttribute('data-a2') === 'photo') {
+      var files = Array.prototype.slice.call(e.target.files || []), ch = Promise.resolve();
+      files.forEach(function (fl) { ch = ch.then(function () { return addPhoto(fl); }); });
+      ch.then(function () { if (S.inv.state === 'err') { S.inv.state = ''; S.inv.msg = ''; } render(); })
+        .catch(function (er) { S.inv.state = 'err'; S.inv.msg = er.message; render(); });
+      return;
+    }
+    if (e.target.tagName === 'SELECT') { e.target.dispatchEvent(new Event('input', { bubbles: true })); } });
   app.addEventListener('click', function (e) {
     var t = e.target.closest('[data-a]'); if (!t) { return; }
     var a = t.getAttribute('data-a');
@@ -393,6 +528,8 @@
     if (a === 'signin') { pca.loginRedirect({ scopes: SCOPES }); return; }
     if (a === 'retry') { loadAll(); return; }
     if (a === 'save') { doSave(); return; }
+    if (a === 'sendinv') { doSendInvoice(); return; }
+    if (a === 'pgdel') { var pg = S.inv.pages.splice(+t.getAttribute('data-i'), 1)[0]; if (pg) { URL.revokeObjectURL(pg.url); } S.inv.file = ''; render(); return; }
     if (a === 'tab') { S.tab = t.getAttribute('data-t'); S.saveState = ''; render(); return; }
     if (a === 'who') { S.person = t.getAttribute('data-n'); S.saveState = ''; render(); return; }
     if (a === 'goto') { S.tab = t.getAttribute('data-t'); if (t.getAttribute('data-n')) { S.person = t.getAttribute('data-n'); } render(); return; }
