@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17202B">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hours">
+<title>Daily hours</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#EEF0F2}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;color:#17202B;-webkit-tap-highlight-color:transparent}
+button,input,select{font-family:inherit}
+#app{max-width:520px;margin:0 auto;height:100%;display:flex;flex-direction:column}
+header{background:#17202B;color:#fff;padding:calc(env(safe-area-inset-top) + 14px) 14px 12px;display:flex;flex-direction:column;gap:12px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.brand{font-size:12px;font-weight:600;letter-spacing:.08em;color:#F2B705}
+.title{font-size:20px;font-weight:800}
+.datebox{display:flex;align-items:center;gap:2px;background:#263243;border-radius:10px;padding:2px}
+.arrow{width:42px;height:42px;border:0;border-radius:8px;background:transparent;color:#fff;font-size:22px;font-weight:700}
+.arrow:disabled{opacity:.3}
+.date{min-width:96px;text-align:center;font-size:15px;font-weight:700}
+.date.past{color:#F2B705}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;background:#263243;padding:4px;border-radius:12px}
+.tab{height:42px;border:0;border-radius:9px;font-size:15px;font-weight:700;background:transparent;color:#fff}
+.tab.on{background:#F2B705;color:#17202B}
+main{flex:1 1 auto;overflow-y:auto;padding:12px 12px 16px;display:flex;flex-direction:column;gap:8px}
+.btn-outline{flex:0 0 auto;height:44px;border:2px solid #17202B;border-radius:12px;background:#fff;font-size:15px;font-weight:700;color:#17202B}
+.card{background:#fff;border-radius:14px;padding:8px 10px 10px;display:flex;flex-direction:column;gap:6px;box-shadow:0 1px 2px rgba(23,32,43,.08)}
+.chead{display:flex;align-items:center;gap:8px;height:32px}
+.tag{font-size:19px;font-weight:800}
+.desc{font-size:13px;color:#556171;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.split{height:32px;padding:0 10px;border:2px dashed #9AA5B1;border-radius:8px;background:#fff;font-size:13px;font-weight:700;color:#374151}
+.row{display:flex;gap:6px;align-items:center}
+.hrs{width:62px;flex:0 0 62px;height:48px;border:2px solid #CBD2DA;border-radius:10px;font-size:21px;font-weight:700;text-align:center;color:#17202B;background:#F8F9FA}
+select{-webkit-appearance:none;appearance:none;height:48px;border:1px solid #CBD2DA;border-radius:10px;padding:0 8px;font-size:15px;font-weight:600;color:#17202B;background:#F8F9FA;min-width:0}
+.code{flex:1 1 auto}
+.proj{flex:0 0 88px;width:88px}
+.note{height:40px;border:1px solid #CBD2DA;border-radius:10px;padding:0 12px;font-size:15px;color:#17202B;background:#F8F9FA;width:100%}
+.label{font-size:13px;font-weight:700;color:#556171;letter-spacing:.04em}
+.people{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.who{height:44px;border-radius:10px;font-size:15px;font-weight:700;border:2px solid #CBD2DA;background:#fff;color:#17202B}
+.who.on{border-color:#17202B;background:#17202B;color:#fff}
+.addline{flex:0 0 auto;height:46px;border:2px dashed #9AA5B1;border-radius:12px;background:transparent;font-size:15px;font-weight:700;color:#374151}
+.total{display:flex;justify-content:space-between;font-size:15px;font-weight:700;padding:0 4px}
+.sentitem{width:100%;text-align:left;background:#fff;border:0;border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:10px;color:#17202B}
+.sentitem .w{font-size:15px;font-weight:700}
+.sentitem .d{font-size:13px;color:#556171}
+.sentitem .h{font-size:17px;font-weight:800;margin-left:auto}
+.banner{display:flex;align-items:center;gap:10px;border-radius:12px;padding:12px;font-size:14px}
+.ok{background:#E3F4EA;color:#14532D}
+.warn{background:#FDECEC;color:#7F1D1D}
+.hint{font-size:13px;color:#556171;text-align:center;padding:4px 8px}
+footer{padding:10px 12px calc(env(safe-area-inset-bottom) + 14px);background:#EEF0F2}
+.save{width:100%;height:58px;border:0;border-radius:14px;font-size:19px;font-weight:800;background:#F2B705;color:#17202B;transition:background .2s}
+.save.done{background:#15803D;color:#fff}
+.save.err{background:#B91C1C;color:#fff}
+.save:disabled{opacity:.7}
+.center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px}
+.big{height:56px;padding:0 28px;border:0;border-radius:14px;background:#F2B705;color:#17202B;font-size:18px;font-weight:800}
+.small{font-size:12px;color:#556171}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="config.js"></script>
+<script src="msal-browser.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

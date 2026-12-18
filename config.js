@@ -1,0 +1,30 @@
+// Coastal Comfort Daily Hours: settings
+window.APP_CONFIG = {
+  // From the app registration in Microsoft Entra (Brad fills these in once)
+  clientId: "PASTE-APPLICATION-CLIENT-ID-HERE",
+  tenant: "coastalcomfortinc.ca",
+
+  // Brad's OneDrive and the workbook the app writes to
+  driveId: "b!BkoO0o_qF0CFx8tbi0GIZoXTMmCP40xIg9JV4q8NmYxfoCnGzyNTSYQRqMeK8ax3",
+  filePath: "Coastal Comfort Inc/8. Operations/Hours and Self Perform Tracking.xlsx",
+
+  // Tabs in the workbook
+  equipmentSheet: "Equipment",
+  people: ["Jeff", "Phil", "Cody", "Jesse"],
+  machines: [
+    { tag: "180P", desc: "Excavator", unit: "Excavator - 20t" },
+    { tag: "50P", desc: "Mini excavator", unit: "Mini Excavator" },
+    { tag: "Dump", desc: "Dump truck", unit: "Dump" },
+    { tag: "Screener", desc: "", unit: "Screener" }
+  ],
+  defaultProject: "01 - 51 N. Pond Rd - Phase 1",
+  projectShort: {
+    "01 - 51 N. Pond Rd - Phase 1": "NP Ph1",
+    "02 - 51 N. Pond Rd - Phase 2": "NP Ph2",
+    "03 - 106 North Pond Road": "106 NP",
+    "104 North Pond Road": "104 NP",
+    "47 and 49 North Pond Road": "47/49 NP",
+    "55 North Pond Road": "55 NP",
+    "Corp": "Corp"
+  }
+};
