@@ -10,6 +10,7 @@ window.APP_CONFIG = {
 
   // Invoice photos: saved as a PDF in this OneDrive folder and emailed here
   invoiceFolder: "Coastal Comfort Inc/8. Operations/App Invoices",
+  invoiceFolderUrl: "https://coastalcomfort-my.sharepoint.com/personal/brad_whittle_coastalcomfortinc_ca/Documents/Coastal%20Comfort%20Inc/8.%20Operations/App%20Invoices",
   apEmail: "ap@coastalcomfortinc.ca",
 
   // Tabs in the workbook

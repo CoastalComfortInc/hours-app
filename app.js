@@ -387,17 +387,35 @@
     }).then(function (res) {
       if (!res.ok) { return res.text().then(function (t) { var m = t; try { m = JSON.parse(t).error.message; } catch (e) { /* keep */ } throw new Error('Saving the PDF: ' + res.status + ' ' + m); }); }
       return res.json();
-    }).then(function (it) { return it.name || name; });
+    }).then(function (it) { return { name: it.name || name, url: it.webUrl || '' }; });
   }
-  function sendMail(pdf, name) {
-    var inv = S.inv, who = firstName(), n = inv.pages.length;
-    var body = 'Cheryl,\n\nPlease enter this invoice in QB under account ' + inv.code + ', project ' + inv.project + '.\n\n' +
-      (inv.paid === 'paid' ? 'PAID: this has already been paid.' : 'NOT PAID: this still needs to be paid.') + '\n\n' +
-      (inv.note.trim() ? 'Comments: ' + inv.note.trim() + '\n\n' : '') +
-      'The PDF is attached (' + n + (n === 1 ? ' page' : ' pages') + ') and saved in ' + C.invoiceFolder.split('/').slice(-2).join('/') + ' as ' + name + '.\n\nThanks,\n' + who;
-    var msg = { message: { subject: 'Invoice for QB · ' + (inv.paid === 'paid' ? 'PAID' : 'NOT PAID') + ' · ' + inv.code + ' · ' + shortProj(inv.project), body: { contentType: 'Text', content: body },
+  // Serial number = 1 more than the highest number at the front of any file already in the folder
+  function nextSerial() {
+    var path = C.invoiceFolder.split('/').map(encodeURIComponent).join('/');
+    return rawGet(driveUrl() + '/root:/' + path + ':/children?$select=name&$top=999').then(function (r) {
+      var max = 0;
+      (r.value || []).forEach(function (it) { var m = /^(\d+)/.exec(it.name || ''); if (m) { max = Math.max(max, +m[1]); } });
+      return max + 1;
+    }).catch(function (e) { if (/^404/.test(e.message)) { return 1; } throw e; })
+      .then(function (n) { return ('0000' + n).slice(-4); });
+  }
+  function sendMail(pdf, f) {
+    var inv = S.inv, who = firstName(), n = inv.pages.length, paid = inv.paid === 'paid';
+    var P = 'margin:0 0 14px 0;';
+    var html = '<div style="font-family:Calibri,Arial,sans-serif;font-size:15px;color:#17202B">' +
+      '<p style="' + P + '">Cheryl,</p>' +
+      '<p style="' + P + '">Please enter this invoice in QB.</p>' +
+      '<p style="margin:0 0 6px 0"><b>Account:</b> ' + esc(inv.code) + '</p>' +
+      '<p style="' + P + '"><b>Project:</b> ' + esc(inv.project) + '</p>' +
+      '<p style="' + P + 'font-size:18px"><b style="color:' + (paid ? '#15803D' : '#B91C1C') + '">' + (paid ? 'PAID' : 'NOT PAID') + '</b></p>' +
+      (inv.note.trim() ? '<p style="' + P + '"><b>Comments:</b> ' + esc(inv.note.trim()).replace(/\n/g, '<br>') + '</p>' : '') +
+      '<p style="' + P + '">The PDF is attached (' + n + (n === 1 ? ' page' : ' pages') + ').<br>Saved as ' +
+      (f.url ? '<a href="' + esc(f.url) + '">' + esc(f.name) + '</a>' : esc(f.name)) +
+      ' in the <a href="' + esc(C.invoiceFolderUrl) + '">App Invoices folder</a>.</p>' +
+      '<p style="margin:0">Thanks,<br>' + esc(who) + '</p></div>';
+    var msg = { message: { subject: 'Invoice ' + f.serial + ' for QB · ' + (paid ? 'PAID' : 'NOT PAID') + ' · ' + inv.code + ' · ' + shortProj(inv.project), body: { contentType: 'HTML', content: html },
       toRecipients: [{ emailAddress: { address: C.apEmail } }],
-      attachments: [{ '@odata.type': '#microsoft.graph.fileAttachment', name: name, contentType: 'application/pdf', contentBytes: b64(pdf) }] }, saveToSentItems: true };
+      attachments: [{ '@odata.type': '#microsoft.graph.fileAttachment', name: f.name, contentType: 'application/pdf', contentBytes: b64(pdf) }] }, saveToSentItems: true };
     return mailToken().then(function (t) {
       return fetch(GRAPH + '/me/sendMail', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(msg) });
     }).then(function (res) {
@@ -412,11 +430,13 @@
     if (!inv.code) { inv.state = 'err'; inv.msg = 'Pick the account first.'; render(); return; }
     if (!inv.paid) { inv.state = 'err'; inv.msg = 'Tap Paid or Not paid first.'; render(); return; }
     inv.state = 'busy'; inv.msg = ''; render();
-    var name = ymd(new Date()) + ' ' + firstName() + ' ' + shortCode(inv.code) + ' ' + shortProj(inv.project) + (inv.paid === 'paid' ? ' PAID' : ' NOT PAID');
-    name = name.replace(/["*:<>?\/\\|#%]/g, '-').replace(/\s+/g, ' ').trim() + '.pdf';
+    var name = ' ' + ymd(new Date()) + ' ' + firstName() + ' ' + shortCode(inv.code) + ' ' + shortProj(inv.project) + (inv.paid === 'paid' ? ' PAID' : ' NOT PAID');
+    name = name.replace(/["*:<>?\/\\|#%]/g, '-').replace(/\s+/g, ' ') + '.pdf';
     buildPdf().then(function (pdf) {
-      var saved = inv.file ? Promise.resolve(inv.file) : uploadPdf(pdf, name);
-      return saved.then(function (fname) { inv.file = fname; return sendMail(pdf, fname); });
+      var saved = inv.saved ? Promise.resolve(inv.saved) : nextSerial().then(function (sn) {
+        return uploadPdf(pdf, sn + name).then(function (f) { f.serial = sn; inv.saved = f; inv.file = f.name; return f; });
+      });
+      return saved.then(function (f) { return sendMail(pdf, f); });
     }).then(function () { inv.state = 'done'; render(); })
       .catch(function (e) { inv.state = 'err'; inv.msg = 'Not sent: ' + e.message + '. Tap Send to try again.'; render(); });
   }
@@ -533,8 +553,8 @@
     if (a === 'retry') { loadAll(); return; }
     if (a === 'save') { doSave(); return; }
     if (a === 'sendinv') { doSendInvoice(); return; }
-    if (a === 'paid') { S.inv.paid = t.getAttribute('data-v'); S.inv.file = ''; if (S.inv.state === 'err') { S.inv.state = ''; S.inv.msg = ''; } render(); return; }
-    if (a === 'pgdel') { var pg = S.inv.pages.splice(+t.getAttribute('data-i'), 1)[0]; if (pg) { URL.revokeObjectURL(pg.url); } S.inv.file = ''; render(); return; }
+    if (a === 'paid') { S.inv.paid = t.getAttribute('data-v'); if (S.inv.state === 'err') { S.inv.state = ''; S.inv.msg = ''; } render(); return; }
+    if (a === 'pgdel') { var pg = S.inv.pages.splice(+t.getAttribute('data-i'), 1)[0]; if (pg) { URL.revokeObjectURL(pg.url); } S.inv.file = ''; S.inv.saved = null; render(); return; }
     if (a === 'tab') { S.tab = t.getAttribute('data-t'); S.saveState = ''; render(); return; }
     if (a === 'who') { S.person = t.getAttribute('data-n'); S.saveState = ''; render(); return; }
     if (a === 'goto') { S.tab = t.getAttribute('data-t'); if (t.getAttribute('data-n')) { S.person = t.getAttribute('data-n'); } render(); return; }
