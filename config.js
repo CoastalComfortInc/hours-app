@@ -10,7 +10,11 @@ window.APP_CONFIG = {
 
   // Tabs in the workbook
   equipmentSheet: "Equipment",
-  people: ["Jeff", "Phil", "Cody", "Jesse"],
+  people: ["Jeff", "Phil", "Jesse", "Brad", "Cara", "Cheryl"],
+  peopleGroups: [
+    { label: "FIELD", names: ["Jeff", "Phil", "Jesse"] },
+    { label: "OFFICE", names: ["Brad", "Cara", "Cheryl"] }
+  ],
   machines: [
     { tag: "180P", desc: "Excavator", unit: "Excavator - 20t" },
     { tag: "50P", desc: "Mini excavator", unit: "Mini Excavator" },

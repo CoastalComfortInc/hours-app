@@ -256,7 +256,9 @@
   }
   function lineRow(kind, a, b, l) {
     var key = kind + ':' + a + ':' + b;
-    return '<div class="row">' +
+    var del = b > 0 ? '<button class="del" data-a="del" data-kind="' + kind + '" data-i="' + a + '" data-j="' + b + '" aria-label="Remove this line">✕</button>' : '';
+    if (l.removed) { return ''; }
+    return '<div class="row">' + del +
       '<input class="hrs" inputmode="decimal" placeholder="0" aria-label="Hours" data-k="' + key + ':hours" value="' + esc(l.hours) + '">' +
       '<select class="code" aria-label="Cost code" data-k="' + key + ':code">' + options(S.codes, l.code, shortCode) + '</select>' +
       '<select class="proj" aria-label="Project" data-k="' + key + ':project">' + options(S.projects, l.project, shortProj) + '</select>' +
@@ -274,10 +276,14 @@
   }
   function labourView() {
     var p = S.person, lines = S.lines[p] || [];
-    var h = '<button class="btn-outline" data-a="copy">⧉ Same as last day</button><div class="label">WHO</div><div class="people">';
-    C.people.forEach(function (n) { h += '<button class="who' + (n === p ? ' on' : '') + '" data-a="who" data-n="' + esc(n) + '">' + esc(n) + '</button>'; });
-    h += '</div>';
+    var h = '<button class="btn-outline" data-a="copy">⧉ Same as last day</button>';
+    (C.peopleGroups || [{ label: 'WHO', names: C.people }]).forEach(function (g) {
+      h += '<div class="label">' + esc(g.label) + '</div><div class="people">';
+      g.names.forEach(function (n) { h += '<button class="who' + (n === p ? ' on' : '') + '" data-a="who" data-n="' + esc(n) + '">' + esc(n) + '</button>'; });
+      h += '</div>';
+    });
     lines.forEach(function (l, j) {
+      if (l.removed) { return; }
       h += '<div class="card" style="padding:10px">' + lineRow('p', 0, j, l) +
         '<input class="note" placeholder="What we did (optional)" aria-label="Note" data-k="p:0:' + j + ':note" value="' + esc(l.note) + '"></div>';
     });
@@ -360,6 +366,12 @@
     if (a === 'prev' || a === 'next') { S.day += a === 'prev' ? -1 : 1; S.saveState = ''; buildDay(); render(); return; }
     if (a === 'split') { var m = S.machines[+t.getAttribute('data-i')], last = m.rows[m.rows.length - 1]; m.rows.push({ r: null, hours: '', code: last.code, project: last.project, note: '' }); edited(); render(); return; }
     if (a === 'addline') { var ls = S.lines[S.person], l2 = ls[ls.length - 1]; ls.push({ r: null, hours: '', code: l2.code, project: l2.project, note: '' }); edited(); render(); return; }
+    if (a === 'del') {
+      var kd = t.getAttribute('data-kind'), li = +t.getAttribute('data-i'), lj = +t.getAttribute('data-j');
+      var arr = kd === 'm' ? S.machines[li].rows : S.lines[S.person];
+      if (arr[lj].r) { arr[lj].hours = ''; arr[lj].removed = true; } else { arr.splice(lj, 1); }
+      edited(); render(); return;
+    }
     if (a === 'copy') {
       var s = curSerial();
       if (S.tab === 'equip') {
