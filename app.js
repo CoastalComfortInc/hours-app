@@ -99,6 +99,7 @@
 
   function loadAll(keepSession) {
     if (!keepSession) { SESSION = null; }
+    S.missing = [];
     S.stage = 'loading'; render();
     function lists() {
       return readRange('Lists', 'A2:B200').then(function (v) {
@@ -134,6 +135,10 @@
           });
           S.ppl[p] = rows;
           S['next_' + p] = 9 + lastFilled(v, function (r) { return !blank(r[1]); }) + 1;
+        }).catch(function (e) {
+          // A missing tab (renamed or not yet created) shouldn't stop the whole app
+          if (/^404|ItemNotFound|doesn't exist|does not exist/i.test(e.message)) { S.missing = (S.missing || []).concat(p); S.ppl[p] = []; return; }
+          throw e;
         });
       };
     }
@@ -236,6 +241,7 @@
   function doSave() {
     if (S.saveState === 'busy') { return; }
     S.saveState = 'busy'; S.saveMsg = ''; SESSION = null; render();
+    if (S.tab === 'labour' && (S.missing || []).indexOf(S.person) >= 0) { S.saveState = 'err'; S.saveMsg = 'No ' + S.person + ' tab in the workbook.'; render(); return; }
     var job = S.tab === 'equip' ? saveEquipment() : savePerson(S.person);
     var keepTab = S.tab, keepPerson = S.person;
     job.then(function (n) {
@@ -282,6 +288,7 @@
       g.names.forEach(function (n) { h += '<button class="who' + (n === p ? ' on' : '') + '" data-a="who" data-n="' + esc(n) + '">' + esc(n) + '</button>'; });
       h += '</div>';
     });
+    if ((S.missing || []).indexOf(p) >= 0) { h += '<div class="banner warn">There is no "' + esc(p) + '" tab in the workbook yet, so ' + esc(p) + '\'s hours can\'t be saved.</div>'; }
     if (C.personNotes && C.personNotes[p]) { h += '<div class="pnote">' + esc(C.personNotes[p]) + '</div>'; }
     lines.forEach(function (l, j) {
       if (l.removed) { return; }
